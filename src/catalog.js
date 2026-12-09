@@ -48,6 +48,13 @@ export function statsFromRows(totalBuilds, publishedThisWeek, best) {
 
 export const models = { builds: Build, parts: Part };
 const formats = { builds: publicBuild, parts: publicPart };
+// Unlist the original test submission without changing its stored build sheet.
+const unlistedBuildId = new mongoose.Types.ObjectId("6936eb9d5cf33bce86fbae75");
+function publicReadFilter(kind, match = {}) {
+  if (kind !== "builds") return match;
+  // Keep the exclusion even when a detail request supplies its own _id.
+  return { $and: [match, { _id: { $ne: unlistedBuildId } }] };
+}
 function selector(kind, id) {
   if (mongoose.isObjectIdOrHexString(id)) return { _id: new mongoose.Types.ObjectId(id) };
   if (kind === "builds" && /^[a-z][a-z0-9-]{0,70}$/.test(id)) return { archiveId: id };
@@ -56,12 +63,12 @@ function selector(kind, id) {
 
 export const catalog = {
   async list(kind) {
-    const rows = await models[kind].find().sort(kind === "builds" ? { createdAt: -1, _id: -1 } : { _id: 1 }).lean();
+    const rows = await models[kind].find(publicReadFilter(kind)).sort(kind === "builds" ? { createdAt: -1, _id: -1 } : { _id: 1 }).lean();
     return rows.map(formats[kind]);
   },
   async get(kind, id) {
     const key = selector(kind, id);
-    const row = key && await models[kind].findOne(key).lean();
+    const row = key && await models[kind].findOne(publicReadFilter(kind, key)).lean();
     return row ? formats[kind](row) : null;
   },
   async create(kind, data, token) {
@@ -82,8 +89,9 @@ export const catalog = {
   async stats(now = new Date()) {
     const cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const [total, recent, best] = await Promise.all([
-      Build.countDocuments({}), Build.countDocuments({ createdAt: { $gte: cutoff, $lte: now } }),
-      Build.find({ whp: { $gt: 0 } }, { whp: 1 }).sort({ whp: -1 }).limit(10).lean(),
+      Build.countDocuments(publicReadFilter("builds")),
+      Build.countDocuments(publicReadFilter("builds", { createdAt: { $gte: cutoff, $lte: now } })),
+      Build.find(publicReadFilter("builds", { whp: { $gt: 0 } }), { whp: 1 }).sort({ whp: -1 }).limit(10).lean(),
     ]);
     return statsFromRows(total, recent, best);
   },

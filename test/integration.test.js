@@ -39,6 +39,39 @@ test("HTTP API with an isolated MongoDB database", { skip: !uri && "set TEST_MON
     assert.equal((await call("/builds")).status,503);
     dbReady=true;
   });
+  await t.test("unlisting the legacy test build leaves its document intact and excludes only that build", async (t) => {
+    const hiddenId = new mongoose.Types.ObjectId("6936eb9d5cf33bce86fbae75");
+    const recent = new Date(Date.now() - 3600000);
+    const old = new Date(Date.now() - 9 * 86400000);
+    const hidden = {
+      _id: hiddenId, archiveId: "legacy-test", car: "j".repeat(20), instagram: "dddddddd",
+      image: "", whp: 9999, createdAt: recent,
+    };
+    const visible = Array.from({length: 6}, (_, i) => ({
+      _id: new mongoose.Types.ObjectId(), car: i === 0 ? hidden.car : "BMW " + i,
+      instagram: i === 0 ? hidden.instagram : "@owner" + i,
+      image: "", whp: 500 + 20 * i, createdAt: i === 0 ? recent : old,
+    }));
+    const builds = models.builds.collection;
+    const parts = models.parts.collection;
+    t.after(async () => {
+      await builds.deleteMany({_id: {$in: [hiddenId, ...visible.map(row => row._id)]}});
+      await parts.deleteOne({_id: hiddenId});
+    });
+    await builds.insertMany([hidden, ...visible]);
+    await parts.insertOne({_id: hiddenId, name: "Test intercooler", price: 50});
+    const original = await builds.findOne({_id: hiddenId});
+
+    const list = await call("/builds");
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.map(b => b.id).sort(), visible.map(b => String(b._id)).sort());
+    assert.equal((await call("/builds/" + hiddenId)).status, 404);
+    assert.equal((await call("/builds/" + hidden.archiveId)).status, 404);
+    assert.equal((await call("/builds/" + visible[0]._id)).body.title, hidden.car);
+    assert.deepEqual((await call("/stats")).body, {totalBuilds: 6, publishedThisWeek: 1, averageTopTenWhp: 550});
+    assert.equal((await call("/parts/" + hiddenId)).body.name, "Test intercooler");
+    assert.deepEqual(await builds.findOne({_id: hiddenId}), original);
+  });
   await t.test("a valid submission is persisted, counted and visible without its token", async () => {
     const created = await call("/builds","POST",build);
     assert.equal(created.status,201);
