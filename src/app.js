@@ -39,12 +39,13 @@ export function createApp({ catalog, isReady, adminToken, render = false }) {
   });
   app.get("/health", (req, res) => {
     const ready = isReady();
+    if (!ready) res.set("Retry-After","5");
     res.set("Cache-Control","no-store").status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable" });
   });
   app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url))));
   app.use(["/stats", "/builds", "/parts"], (req, res, next) => {
     res.set("Cache-Control","no-store");
-    if (!isReady()) return res.status(503).json({ ok: false, error: "Database temporarily unavailable. Please retry." });
+    if (!isReady()) return res.set("Retry-After","5").status(503).json({ ok: false, error: "Database temporarily unavailable. Please retry." });
     next();
   });
   const submissions = rateLimit({
