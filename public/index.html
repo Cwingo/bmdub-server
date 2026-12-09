@@ -1,91 +1,26 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>bmDub API</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BMDub · Community API</title>
+  <meta name="description" content="Explore the public data behind the BMDub BMW build archive.">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="hero">
-    <div class="wrap">
-      <h1 class="brand"><span class="brand-accent"></span> bmDub API</h1>
-      <p class="sub">JSON endpoints powering the bmDub React site.</p>
-    </div>
-  </header>
-
-  <main class="wrap">
-    <section class="routes">
-      <h2 class="section-title">Client</h2>
-      <a class="route" href="https://cwingo.github.io/bmdubreact/" target="_blank">
-        <h3>bmDub React Site</h3>
-        <p>Full client application that consumes this API.</p>
-      </a>
-
-      <a class="route" href="https://cwingo.github.io/bmdubreact/submit" target="_blank">
-        <h3>Submit Build Form</h3>
-        <p>Front-end form that posts new builds to <code>POST /builds</code>.</p>
-      </a>
+  <main>
+    <header><span class="brand">BMDub</span><span class="tag">Developer access</span></header>
+    <section class="intro">
+      <p class="kicker">Community API</p><h1>Inside the garage.</h1>
+      <p>Read build sheets, compare reported wheel horsepower, and browse the parts catalog behind BMDub.</p>
+      <a class="visit" href="https://cwingo.github.io/bmdubreact/">Open BMDub</a>
     </section>
-
-    <section class="routes">
-      <h2 class="section-title">Parts Endpoints</h2>
-
-      <a class="route" href="/parts">
-        <h3>GET /parts</h3>
-        <p>Returns all parts as <code>{ items: [...] }</code>.</p>
-      </a>
-
-      <a class="route" href="/parts/1">
-        <h3>GET /parts/:id</h3>
-        <p>Returns a single part by <code>_id</code>.</p>
-      </a>
-
-      <div class="route">
-        <h3>POST /parts</h3>
-        <p>
-          Creates a new part. Validated with Joi:
-          <code>{ name, brand, category, image, price }</code>.
-        </p>
-      </div>
-    </section>
-
-    <section class="routes">
-      <h2 class="section-title">Builds Endpoints</h2>
-
-      <a class="route" href="/builds">
-        <h3>GET /builds</h3>
-        <p>Returns all builds as an array.</p>
-      </a>
-
-      <a class="route" href="/builds/g30-540i">
-        <h3>GET /builds/:id</h3>
-        <p>Returns a single build by <code>id</code>.</p>
-      </a>
-
-      <div class="route">
-        <h3>POST /builds</h3>
-        <p>
-          Creates a new user submission. Validated with Joi:
-          <code>{ car, instagram, mods, image? }</code>.
-        </p>
-      </div>
-    </section>
-
-    <section class="routes">
-      <h2 class="section-title">Dev Utility</h2>
-
-      <a class="route" href="/dev/reset-builds">
-        <h3>GET /dev/reset-builds</h3>
-        <p>Removes user-submitted builds (ids starting with <code>user-</code>) and keeps seeded builds only.</p>
-      </a>
-    </section>
+    <section><h2>Public endpoints</h2><div class="grid">
+      <a href="/builds"><code>GET /builds</code><strong>Build archive</strong><span>Specs, owners and performance figures.</span></a>
+      <a href="/parts"><code>GET /parts</code><strong>Parts catalog</strong><span>Brands, categories and listed prices.</span></a>
+      <a href="/stats"><code>GET /stats</code><strong>Garage statistics</strong><span>Build count, recent additions and top-ten average WHP.</span></a>
+      <a href="/health"><code>GET /health</code><strong>Service health</strong><span>Check whether the database is connected.</span></a>
+    </div></section>
+    <footer>To share a build, use the submission form on BMDub. API edits require an owner token or a server-side moderation credential.</footer>
   </main>
-
-  <footer class="footer">
-    <div class="wrap">
-      <p>© bmDub API</p>
-    </div>
-  </footer>
 </body>
 </html>

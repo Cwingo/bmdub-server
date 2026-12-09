@@ -1,10 +1,12 @@
 {
   "name": "bmdub-server",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "The BMDub community build and parts API",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/*.test.js",
+    "start": "node server.js",
+    "seed:archive": "node scripts/seed-archive.js"
   },
   "repository": {
     "type": "git",
@@ -16,12 +18,17 @@
   "bugs": {
     "url": "https://github.com/Cwingo/bmdub-server/issues"
   },
-  "homepage": "https://github.com/Cwingo/bmdub-server#readme",
+  "homepage": "https://cwingo.github.io/bmdubreact/",
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
     "joi": "^18.0.2",
     "mongoose": "^9.0.1"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

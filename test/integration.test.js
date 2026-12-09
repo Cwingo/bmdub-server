@@ -1,0 +1,105 @@
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import assert from "node:assert/strict";
+import mongoose from "mongoose";
+import { createApp } from "../src/app.js";
+import { catalog, models } from "../src/catalog.js";
+import { seedArchive } from "../src/archive.js";
+
+const uri = process.env.TEST_MONGODB_URI;
+test("HTTP API with an isolated MongoDB database", { skip: !uri && "set TEST_MONGODB_URI to a localhost test instance" }, async (t) => {
+  assert.match(uri, /^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/, "Tests require a dedicated localhost MongoDB instance");
+  const database = "bmdub_test_" + randomUUID().replaceAll("-", "");
+  await mongoose.connect(uri, { dbName:database, serverSelectionTimeoutMS: 5000 });
+  let dbReady = true;
+  const adminToken = randomUUID();
+  const app = createApp({ catalog, isReady:() => dbReady, adminToken });
+  const server = app.listen(0, "127.0.0.1");
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await mongoose.connection.db.dropDatabase();
+    await mongoose.disconnect();
+  });
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + server.address().port;
+  async function call(route, method="GET", data, headers={}) {
+    const response = await fetch(base + route, { method, headers: {"Content-Type":"application/json",...headers},
+      ...(data === undefined ? {} : {body:typeof data === "string" ? data : JSON.stringify(data)}),
+    });
+    return { status:response.status, body:await response.json() };
+  }
+  const build = { car:"Test 540i", instagram:"@test", mods:"Stock hardware", whp:530, sixty130:8.2 };
+  let editToken, id;
+  await t.test("health and empty stats distinguish unavailability from zero records", async () => {
+    assert.equal((await call("/health")).status,200);
+    assert.deepEqual((await call("/stats")).body,{totalBuilds:0,publishedThisWeek:0,averageTopTenWhp:null});
+    dbReady=false;
+    assert.equal((await call("/health")).status,503);
+    assert.equal((await call("/builds")).status,503);
+    dbReady=true;
+  });
+  await t.test("a valid submission is persisted, counted and visible without its token", async () => {
+    const created = await call("/builds","POST",build);
+    assert.equal(created.status,201);
+    editToken = created.body.editToken; id = created.body.item.id;
+    assert.match(editToken,/^[A-Za-z0-9_-]{43}$/);
+    assert.equal(await models.builds.countDocuments({ car:build.car }),1);
+    assert.deepEqual((await call("/builds/"+id)).body,created.body.item);
+    const list = (await call("/builds")).body;
+    assert.equal(list.length,1); assert.ok(!JSON.stringify(list).includes("editToken"));
+    assert.deepEqual((await call("/stats")).body, {totalBuilds:1,publishedThisWeek:1,averageTopTenWhp:530});
+  });
+  await t.test("unauthorized edits cannot modify or remove another build", async () => {
+    assert.equal((await call("/builds/"+id,"PUT",build)).status,403);
+    assert.equal((await call("/builds/"+id,"DELETE",undefined,{"X-Edit-Token":"x".repeat(43)})).status,404);
+    assert.equal((await call("/builds/"+id)).body.whp,530);
+    assert.equal((await call("/builds/"+id,"PUT",{...build,whp:540},{"X-Edit-Token":editToken})).body.item.whp,540);
+  });
+  await t.test("bad requests return JSON, malformed requests never persist", async () => {
+    assert.equal((await call("/builds","POST",{...build, mods:""})).status,400);
+    assert.equal((await call("/builds","POST","{")).status,400);
+    assert.equal((await call("/builds","POST",{...build,mods:"x".repeat(18000)})).status,413);
+    assert.equal((await call("/builds/unknown")).status,404);
+  });
+  await t.test("restoring the archive skips populated collections and is idempotent", async () => {
+    const seeded = await seedArchive();
+    assert.match(seeded.builds,/skipped/); assert.equal(seeded.parts,10);
+    assert.equal((await call("/parts")).body.items.length,10);
+    assert.equal((await call("/builds/"+id)).body.whp,540);
+    assert.equal((await call("/builds/"+id,"DELETE",undefined,{"X-Edit-Token":editToken})).status,200);
+    const filled = await seedArchive();
+    assert.equal(filled.builds,6); assert.match(filled.parts,/skipped/);
+    assert.equal((await call("/builds/g30-540i")).body.source,"featured");
+    assert.deepEqual((await call("/stats")).body,{totalBuilds:6,publishedThisWeek:0,averageTopTenWhp:621});
+    assert.match((await seedArchive()).builds,/skipped/);
+  });
+  await t.test("part owners and administrators can maintain records", async () => {
+    const data={name:"Charge pipe",brand:"Example",category:"Engine",price:29,image:"/images/chargepipe.png"};
+    const created=await call("/parts","POST",data);
+    assert.equal(created.status,201);
+    const route="/parts/"+created.body.item._id;
+    assert.equal((await call(route,"DELETE")).status,403);
+    assert.equal((await call(route,"PUT",{...data,price:30},{"X-Edit-Token":created.body.editToken})).body.item.price,30);
+    assert.equal((await call(route,"DELETE",undefined,{Authorization:"Bearer "+adminToken})).status,200);
+    assert.equal((await call(route)).status,404);
+  });
+  await t.test("weekly counts exclude future and older entries, and horsepower uses the highest ten", async () => {
+    const now = new Date("2030-01-15T12:00:00Z");
+    const day = 86400000;
+    await models.builds.insertMany(Array.from({length:12},(_,i)=>({
+      car:"Dyno test", whp:1000+i, createdAt:new Date(+now+(i===0 ? -7*day : i===1 ? -7*day-1 : i===2 ? day : -day)),
+    })));
+    assert.deepEqual(await catalog.stats(now), {totalBuilds:18,publishedThisWeek:10,averageTopTenWhp:1007});
+  });
+  await t.test("rate-limits repeated public writes and allows cross-origin public reads", async () => {
+    let last;
+    for (let i=0; i<13; i++) last=await call("/builds","POST", {});
+    assert.equal(last.status,429);
+    assert.match(last.body.error,/limit/i);
+    const health=await fetch(base+"/health",{headers:{Origin:"https://cwingo.github.io"}});
+    assert.equal(health.status,200);
+    assert.equal(health.headers.get("access-control-allow-origin"),"*");
+    assert.equal(health.headers.get("cache-control"),"no-store");
+  });
+});
