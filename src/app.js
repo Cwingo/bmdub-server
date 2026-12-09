@@ -4,15 +4,15 @@ import express from "express";
 import cors from "cors";
 import { rateLimit } from "express-rate-limit";
 import Joi from "joi";
-import { buildTextIssue } from "./build-quality.js";
+import { submissionTextIssue } from "./submission-quality.js";
 import { hashToken } from "./catalog.js";
 
 const text = (min, max) => Joi.string().trim().min(min).max(max);
-function buildText(field, min, max) {
+function submissionText(field, min, max) {
   return text(min, max).required().custom((value, helpers) => {
-    const issue = buildTextIssue(field, value);
-    return issue ? helpers.error("build.text", { issue }) : value;
-  }).messages({ "build.text": "{#issue}" });
+    const issue = submissionTextIssue(field, value);
+    return issue ? helpers.error("submission.text", { issue }) : value;
+  }).messages({ "submission.text": "{#issue}" });
 }
 const image = Joi.alternatives().try(
   Joi.string().uri({ scheme: ["https"] }).max(2048),
@@ -21,11 +21,11 @@ const image = Joi.alternatives().try(
 const tags = Joi.array().items(text(1, 40)).max(15).unique();
 const schemas = {
   parts: Joi.object({
-    name: text(2,100).required(), brand: text(2,100).required(), category: text(2,50).required(),
+    name: submissionText("name", 2, 100), brand: submissionText("brand", 2, 100), category: submissionText("category", 2, 50),
     image: image.required(), price: Joi.number().min(0).max(10000000).required(),
   }).required(),
   builds: Joi.object({
-    car: buildText("car", 2, 100), instagram: buildText("instagram", 2, 50), mods: buildText("mods", 5, 500),
+    car: submissionText("car", 2, 100), instagram: submissionText("instagram", 2, 50), mods: submissionText("mods", 5, 500),
     image: image.allow(""), whp: Joi.number().positive().max(10000),
     sixty130: Joi.number().positive().max(3600), tags, chips: tags,
   }).required(),

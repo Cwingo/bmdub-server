@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { createApp } from "../src/app.js";
-import { buildTextIssue } from "../src/build-quality.js";
+import { submissionTextIssue } from "../src/submission-quality.js";
 import { catalog, models } from "../src/catalog.js";
 import { seedArchive } from "../src/archive.js";
 
@@ -98,7 +98,7 @@ test("HTTP API with an isolated MongoDB database", { skip: !uri && "set TEST_MON
     assert.equal(rejected.status, 400);
     assert.equal(rejected.body.ok, false);
     assert.deepEqual(rejected.body.errors, Object.entries(filler).map(([field, value]) => ({
-      field, message: buildTextIssue(field, value),
+      field, message: submissionTextIssue(field, value),
     })));
     assert.equal(await collection.countDocuments(), beforeCount);
 
@@ -114,7 +114,7 @@ test("HTTP API with an isolated MongoDB database", { skip: !uri && "set TEST_MON
     for (const [field, value] of Object.entries(filler)) {
       const edited = await call(route, "PUT", { ...clean, [field]: value }, headers);
       assert.equal(edited.status, 400);
-      assert.deepEqual(edited.body.errors, [{ field, message: buildTextIssue(field, value) }]);
+      assert.deepEqual(edited.body.errors, [{ field, message: submissionTextIssue(field, value) }]);
       assert.deepEqual(await collection.findOne({ _id: objectId }), original);
     }
     const updated = await call(route, "PUT", { ...clean, car: "550i" }, headers);
@@ -138,6 +138,37 @@ test("HTTP API with an isolated MongoDB database", { skip: !uri && "set TEST_MON
     assert.equal((await call("/builds/g30-540i")).body.source,"featured");
     assert.deepEqual((await call("/stats")).body,{totalBuilds:6,publishedThisWeek:0,averageTopTenWhp:621});
     assert.match((await seedArchive()).builds,/skipped/);
+  });
+  await t.test("parts reject filler on create and edit without changing the catalog", async (t) => {
+    const valid = { name: "CH-R 19x8.5 ET35", brand: "BBS", category: "Wheels", price: 385, image: "https://example.com/wheel.jpg" };
+    const filler = { name: "jjjjjjjj", brand: "d.D_d-D_d", category: "ＡＡＡＡＡ" };
+    const parts = models.parts.collection;
+    const count = await parts.countDocuments();
+    const invalid = await call("/parts", "POST", { ...valid, ...filler });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.body.ok, false);
+    assert.deepEqual(invalid.body.errors, Object.entries(filler).map(([field, value]) => ({
+      field, message: submissionTextIssue(field, value),
+    })));
+    assert.equal(await parts.countDocuments(), count);
+
+    const created = await call("/parts", "POST", valid);
+    assert.equal(created.status, 201);
+    const objectId = new mongoose.Types.ObjectId(created.body.item._id);
+    t.after(() => parts.deleteOne({ _id: objectId }));
+    const route = "/parts/" + objectId;
+    const headers = { "X-Edit-Token": created.body.editToken };
+    const original = await parts.findOne({ _id: objectId });
+    for (const [field, value] of Object.entries(filler)) {
+      const rejected = await call(route, "PUT", { ...valid, [field]: value }, headers);
+      assert.equal(rejected.status, 400);
+      assert.deepEqual(rejected.body.errors, [{ field, message: submissionTextIssue(field, value) }]);
+      assert.deepEqual(await parts.findOne({ _id: objectId }), original);
+    }
+    const stock = { ...valid, name: "V3 Coilovers", brand: "KW", category: "Suspension" };
+    const saved = await call(route, "PUT", stock, headers);
+    assert.equal(saved.status, 200);
+    assert.equal((await call(route)).body.brand, "KW");
   });
   await t.test("part owners and administrators can maintain records", async () => {
     const data={name:"Charge pipe",brand:"Example",category:"Engine",price:29,image:"/images/chargepipe.png"};
