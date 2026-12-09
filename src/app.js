@@ -4,9 +4,16 @@ import express from "express";
 import cors from "cors";
 import { rateLimit } from "express-rate-limit";
 import Joi from "joi";
+import { buildTextIssue } from "./build-quality.js";
 import { hashToken } from "./catalog.js";
 
 const text = (min, max) => Joi.string().trim().min(min).max(max);
+function buildText(field, min, max) {
+  return text(min, max).required().custom((value, helpers) => {
+    const issue = buildTextIssue(field, value);
+    return issue ? helpers.error("build.text", { issue }) : value;
+  }).messages({ "build.text": "{#issue}" });
+}
 const image = Joi.alternatives().try(
   Joi.string().uri({ scheme: ["https"] }).max(2048),
   Joi.string().pattern(/^\/?images\/[\w-]+\.(?:png|jpe?g|webp|avif)$/i)
@@ -18,7 +25,7 @@ const schemas = {
     image: image.required(), price: Joi.number().min(0).max(10000000).required(),
   }).required(),
   builds: Joi.object({
-    car: text(2,100).required(), instagram: text(2,50).required(), mods: text(5,500).required(),
+    car: buildText("car", 2, 100), instagram: buildText("instagram", 2, 50), mods: buildText("mods", 5, 500),
     image: image.allow(""), whp: Joi.number().positive().max(10000),
     sixty130: Joi.number().positive().max(3600), tags, chips: tags,
   }).required(),

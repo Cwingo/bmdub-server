@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { createApp } from "../src/app.js";
+import { buildTextIssue } from "../src/build-quality.js";
 import { catalog, models } from "../src/catalog.js";
 import { seedArchive } from "../src/archive.js";
 
@@ -88,6 +89,37 @@ test("HTTP API with an isolated MongoDB database", { skip: !uri && "set TEST_MON
     assert.equal((await call("/builds/"+id,"DELETE",undefined,{"X-Edit-Token":"x".repeat(43)})).status,404);
     assert.equal((await call("/builds/"+id)).body.whp,530);
     assert.equal((await call("/builds/"+id,"PUT",{...build,whp:540},{"X-Edit-Token":editToken})).body.item.whp,540);
+  });
+  await t.test("direct build submissions and owner edits reject repeated-letter filler without writing it", async (t) => {
+    const filler = { car: "j".repeat(20), instagram: "@dddddddd", mods: "aaaaaaaa" };
+    const collection = models.builds.collection;
+    const beforeCount = await collection.countDocuments();
+    const rejected = await call("/builds", "POST", filler);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.ok, false);
+    assert.deepEqual(rejected.body.errors, Object.entries(filler).map(([field, value]) => ({
+      field, message: buildTextIssue(field, value),
+    })));
+    assert.equal(await collection.countDocuments(), beforeCount);
+
+    const clean = { car: "M3", instagram: "@bimmer_335i", mods: "stock" };
+    const created = await call("/builds", "POST", clean);
+    assert.equal(created.status, 201);
+    const objectId = new mongoose.Types.ObjectId(created.body.item.id);
+    const route = "/builds/" + objectId;
+    t.after(() => collection.deleteOne({ _id: objectId }));
+    const headers = { "X-Edit-Token": created.body.editToken };
+    const original = await collection.findOne({ _id: objectId });
+    assert.equal(original.car, "M3");
+    for (const [field, value] of Object.entries(filler)) {
+      const edited = await call(route, "PUT", { ...clean, [field]: value }, headers);
+      assert.equal(edited.status, 400);
+      assert.deepEqual(edited.body.errors, [{ field, message: buildTextIssue(field, value) }]);
+      assert.deepEqual(await collection.findOne({ _id: objectId }), original);
+    }
+    const updated = await call(route, "PUT", { ...clean, car: "550i" }, headers);
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.item.title, "550i");
   });
   await t.test("bad requests return JSON, malformed requests never persist", async () => {
     assert.equal((await call("/builds","POST",{...build, mods:""})).status,400);
